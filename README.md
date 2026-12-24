@@ -12,22 +12,47 @@ GitHub Action that gets the latest tag from Git
 ## Input
 
 By default, this action will fail if no tag can be found and no `fallback` is provided; when set, the `fallback` tag will be used instead. Keep in mind that when this action is used in a workflow that has no `.git` directory, it will still
-fail, and the fallback tag isn't used.  It is also accepts a `pattern` string to query the tags based on it. Pattern to 
-query the tag by this can be semver (`v*[0-9].*[0-9].*[0-9]`) or a simple monotonically increasing integer (`r*`) and 
-defaults to * And finally it takes a `workingDirectory` if you need to look for a tag in an alternative path.
+fail, and the fallback tag isn't used.
 
-* `fallback`: `1.0.0`
-* `pattern`: `v*[0-9].*[0-9].*[0-9]`
-* `workingDirectory`: `another/path/where/a/git/repo/is/checked/out`
+* `fallback`: `1.0.0` — tag to use when no tag can be found
+* `pattern`: `v[0-9]*.[0-9]*.[0-9]*` — only consider tags matching this glob pattern, defaults to `*`, see [Pattern](#pattern)
+* `workingDirectory`: `another/path/where/a/git/repo/is/checked/out` — look for a tag in a repository checked out in an alternative path
+* `skip`: `1` — skip this many of the most recent tags, defaults to `0`. Use `1` to get the tag before the latest one, for example the previous release in a workflow that runs when a tag is pushed. That needs the other tags too, so use `fetch-depth: 0` or `useLsRemote: true`, and a `pattern` that leaves out moved tags such as `v2`, see [Pattern](#pattern)
+* `reachableFrom`: `HEAD` — only consider tags reachable from this commit, for example `HEAD` for tags on the checked out branch instead of tags on any branch. This needs the history, so use `fetch-depth: 0`, also with `useLsRemote`; in a shallow clone, tags outside the history that was checked out aren't reachable
+* `useLsRemote`: `true` — look up the matching tags on the remote with `git ls-remote` and fetch the ones that are missing locally. In a shallow clone only the tagged commits are fetched, not their history, so `fetch-depth: 0` isn't needed unless you use `reachableFrom`, and the clone keeps the history it already has. It also sees tags pushed after the checkout step ran. Tags that already exist locally are used as they are. Needs Git 2.29 or newer, and for a private repository the credentials `actions/checkout` keeps by default (`persist-credentials: true`)
+* `remote`: `origin` — remote to query when `useLsRemote` is enabled
+
+### Pattern
+
+`pattern` is a glob pattern, not a regular expression. It's passed to [`git for-each-ref`](https://git-scm.com/docs/git-for-each-ref)
+as `refs/tags/<pattern>`, which matches it like [`fnmatch(3)`](https://man7.org/linux/man-pages/man3/fnmatch.3.html):
+`*` matches any number of characters except `/`, `?` matches a single character, and `[0-9]` matches a single character
+from a set or range. Because `*` doesn't match `/`, the default `*` doesn't match tags such as `release/1.2.3`. Some examples:
+
+* `v[0-9]*.[0-9]*.[0-9]*` — `v1.2.3`, but also `v1.2.3-beta` and `v1.2.3-rc.1`, because the last `*` matches the rest of the tag
+* `v*[0-9].*[0-9].*[0-9]` — like the above, but the tag has to end in a digit, so `v1.2.3` and `v1.2.3-rc.1` but not `v1.2.3-beta`
+* `r*` — a monotonically increasing integer such as `r1`, `r2`, `r3`
+* `release/*` — tags in a namespace, such as `release/1.2.3`
+
+Many GitHub Actions, this one included, move their major and minor tags (`v2`, `v2.1`) to every new release. Those
+tags are created after the full version tag, so with the default `*` this action often returns `v2.1` or `v2`
+instead of `v2.1.0`. Use `pattern: 'v[0-9]*.[0-9]*.[0-9]*'` to only consider full versions.
+
+### Which tag is picked
+
+The most recently created tag that matches `pattern`, after skipping `skip` tags. An annotated tag was created when it
+was tagged; a lightweight tag counts as created when the commit it points at was committed. Tags created in the same
+second are sorted by name in reverse order, so `v2.1.0` comes before `v2.1` and `v2`. It isn't the highest version,
+and it isn't limited to the checked out branch unless you set `reachableFrom: HEAD`.
+
+In a workflow that runs when a tag is pushed, use `actions/checkout` `v6.0.2` or newer. Older versions turn the pushed
+annotated tag into a lightweight one, so it counts as created when its commit was, and an older tag can come out first.
 
 ## Output
 
-This action has two outputs, `tag` for the found tag, or the fallback. And, `timestamp` as a UNIX Epoch timestmap for 
-when the tag was created, or when no tag is found, and a fallback tag has be specific is provides the timestamp of 
-action execution.
-
-* `tag`: `1.2.3`
-* `timestamp`: `123`
+* `tag`: `1.2.3` — the tag that was found, or the `fallback` when no tag was found
+* `timestamp`: `1788901376` — UNIX epoch timestamp of the author date of the commit the tag points at, or of when the
+  action ran when the `fallback` is used
 
 ## Example
 
@@ -44,12 +69,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # Required due to the way Git works, without it this action won't be able to find any or the correct tags
+          fetch-depth: 0 # Required when useLsRemote is false, without it this action won't be able to find any or the correct tags
       - name: 'Get Previous tag'
         id: previoustag
         uses: "WyriHaximus/github-action-get-previous-tag@v2"
         with:
           fallback: 1.0.0 # Optional fallback tag to use when no tag can be found
+          #pattern: v[0-9]*.[0-9]*.[0-9]* # Optional glob pattern the tag has to match
+          #skip: 1 # Optional number of most recent tags to skip, 1 gives the tag before the latest one
+          #reachableFrom: HEAD # Optional: only tags on the checked out branch, needs fetch-depth: 0
+          #useLsRemote: true # Optional: query tags from the remote without fetch-depth: 0
+          #remote: origin # Optional remote name when useLsRemote is enabled
           #workingDirectory: another/path/where/a/git/repo/is/checked/out # Optional alternative working directory
       - name: 'Get next minor version'
         id: semvers

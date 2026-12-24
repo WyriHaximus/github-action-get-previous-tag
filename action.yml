@@ -8,12 +8,28 @@ inputs:
     description: Fallback tag to use when no previous tag can be found
     required: false
   pattern:
-    description: "Pattern to query the tag by this can be semver (v*[0-9].*[0-9].*[0-9]) or a simple monotonically increasing integer (r*) and defaults to *"
+    description: "Glob pattern (not a regular expression) the tag has to match, for example semver (v[0-9]*.[0-9]*.[0-9]*) or a simple monotonically increasing integer (r*), defaults to *"
     default: "*"
     required: false
   workingDirectory:
     description: The directory to run this workflow in
     default: ""
+    required: false
+  skip:
+    description: Skip this many of the most recent matching tags, for example 1 to get the tag before the latest one
+    default: "0"
+    required: false
+  reachableFrom:
+    description: Only consider tags reachable from this commit, for example HEAD for tags on the checked out branch. Needs the history, so use fetch-depth 0
+    default: ""
+    required: false
+  useLsRemote:
+    description: Look up the matching tags on the remote with git ls-remote and fetch the ones missing locally, so fetch-depth 0 isn't needed unless reachableFrom is used
+    default: "false"
+    required: false
+  remote:
+    description: Remote name to query when useLsRemote is enabled
+    default: origin
     required: false
 outputs:
   tag:
