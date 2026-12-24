@@ -54,6 +54,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # Required due to the way Git works, without it this action won't be able to find any or the correct tags
+      # Asserting against this repository's own latest release breaks every time a new release is tagged,
+      # so create an annotated tag that is guaranteed to be the most recently created one
+      - name: Create the most recent tag
+        shell: bash
+        env:
+          GIT_COMMITTER_NAME: CI
+          GIT_COMMITTER_EMAIL: ci@example.com
+        run: git tag --annotate ci-most-recent-tag --message "Most recently created tag"
       - name: 'Get Previous tag'
         id: previoustag
         uses: ./
@@ -65,7 +73,7 @@ jobs:
       - name: Assert we got the tag
         uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
         with:
-          expected: v2.1
+          expected: ci-most-recent-tag
           actual: ${{ steps.previoustag.outputs.tag }}
       - name: Add tag with prefix
         run: |
@@ -198,3 +206,312 @@ jobs:
         with:
           expected: r1
           actual: ${{ steps.previoustag.outputs.tag }}
+  get-previous-tag-ls-remote-with-working-directory:
+    name: Test Get Previous Tag with useLsRemote on ${{ matrix.os }} with Working Directory
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: repository-situations/same-day-git-tag
+          ref: main
+          path: tmp/some/other/path
+          fetch-depth: 1
+      - name: 'Get Previous tag'
+        id: previoustag
+        uses: ./
+        with:
+          useLsRemote: true
+          workingDirectory: tmp/some/other/path
+      - name: Assert we got the tag
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: v1.0.1
+          actual: ${{ steps.previoustag.outputs.tag }}
+  get-previous-tag-ls-remote:
+    name: Test Get Previous Tag with useLsRemote on ${{ matrix.os }} finds the same tag as a full clone
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tmp/full-clone
+          fetch-depth: 0
+      - name: 'Get Previous tag from the full clone'
+        id: fullclone
+        uses: ./
+        with:
+          workingDirectory: tmp/full-clone
+      - name: 'Get Previous tag with useLsRemote from the shallow clone'
+        id: lsremoteshallow
+        uses: ./
+        with:
+          useLsRemote: true
+      - name: 'Get Previous tag with useLsRemote from the full clone'
+        id: lsremotefull
+        uses: ./
+        with:
+          useLsRemote: true
+          workingDirectory: tmp/full-clone
+      - name: Assert the shallow clone with useLsRemote found the same tag as the full clone
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: ${{ steps.fullclone.outputs.tag }}
+          actual: ${{ steps.lsremoteshallow.outputs.tag }}
+      - name: Assert the full clone with useLsRemote found the same tag as the full clone
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: ${{ steps.fullclone.outputs.tag }}
+          actual: ${{ steps.lsremotefull.outputs.tag }}
+      - name: Assert useLsRemote kept the shallow clone shallow and the full clone full
+        shell: bash
+        run: |
+          test "$(git rev-parse --is-shallow-repository)" = "true"
+          test "$(git -C tmp/full-clone rev-parse --is-shallow-repository)" = "false"
+  get-previous-tag-ls-remote-on-github-action-with-expected-order:
+    name: Test Get Previous Tag with useLsRemote on ${{ matrix.os }} against GitHub Action for expected order of tags (${{ toJSON(matrix) }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pattern: v*[0-9].*[0-9].*[0-9]
+            expectedTag: v1.0.1
+            os: ubuntu-latest
+          - pattern: "v*[0-9].*[0-9].*[0-9]"
+            expectedTag: v1.0.1
+            os: windows-latest
+          - pattern: "v*[0-9].*[0-9].*[0-9]"
+            expectedTag: v1.0.1
+            os: macos-latest
+        pattern:
+          - ""
+        expectedTag:
+          - v1.0
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: repository-situations/github-action-with-x.y-and-x-tags-referring-to-x.y.z-tags-commit
+          ref: main
+          path: tmp/some/other/path
+          fetch-depth: 1
+      - name: 'Get Previous tag'
+        id: previoustag
+        uses: ./
+        with:
+          useLsRemote: true
+          pattern: ${{ matrix.pattern }}
+          workingDirectory: tmp/some/other/path
+      - name: Assert we got the tag
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: ${{ matrix.expectedTag }}
+          actual: ${{ steps.previoustag.outputs.tag }}
+  monotonic-release-tag-ls-remote:
+    name: Test Get Previous Tag with useLsRemote on ${{ matrix.os }} against a project with a monotonically increasing version
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: repository-situations/project-with-monotonicly-increasing-integer-as-version
+          ref: main
+          path: tmp/some/other/path
+          fetch-depth: 1
+      - name: 'Get Previous tag'
+        id: previoustag
+        uses: ./
+        with:
+          useLsRemote: true
+          pattern: r*[0-9]
+          workingDirectory: tmp/some/other/path
+      - name: Assert we got the tag
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: r1
+          actual: ${{ steps.previoustag.outputs.tag }}
+  skip-and-reachable-from:
+    name: Test Get Previous Tag on ${{ matrix.os }} with skip and reachableFrom (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+        name:
+          - newest tag, even when it isn't on the checked out branch
+          - skip the newest tag
+          - only tags reachable from HEAD
+          - only tags reachable from HEAD and skip the newest of those
+          - skip past the last tag falls back
+        include:
+          - name: newest tag, even when it isn't on the checked out branch
+            skip: "0"
+            reachableFrom: ""
+            expectedTag: ci-test-v2.0.0
+          - name: skip the newest tag
+            skip: "1"
+            reachableFrom: ""
+            expectedTag: ci-test-v1.1.0
+          - name: only tags reachable from HEAD
+            skip: "0"
+            reachableFrom: HEAD
+            expectedTag: ci-test-v1.1.0
+          - name: only tags reachable from HEAD and skip the newest of those
+            skip: "1"
+            reachableFrom: HEAD
+            expectedTag: ci-test-v1.0.0
+          - name: skip past the last tag falls back
+            skip: "3"
+            reachableFrom: ""
+            expectedTag: fallback-tag
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Required due to the way Git works, without it this action won't be able to find any or the correct tags
+      # ci-test-v1.0.0 and ci-test-v1.1.0 point at HEAD, so they share a creation date and sort by name.
+      # ci-test-v2.0.0 points at a newer commit that isn't reachable from HEAD, like a tag on another branch.
+      - name: Create tags on and off the checked out branch
+        shell: bash
+        env:
+          GIT_AUTHOR_NAME: CI
+          GIT_AUTHOR_EMAIL: ci@example.com
+          GIT_COMMITTER_NAME: CI
+          GIT_COMMITTER_EMAIL: ci@example.com
+        run: |
+          git tag ci-test-v1.0.0 HEAD
+          git tag ci-test-v1.1.0 HEAD
+          git tag ci-test-v2.0.0 "$(git commit-tree -p HEAD -m 'Commit on another branch' 'HEAD^{tree}')"
+      - name: 'Get Previous tag'
+        id: previoustag
+        uses: ./
+        with:
+          pattern: ci-test-v*
+          skip: ${{ matrix.skip }}
+          reachableFrom: ${{ matrix.reachableFrom }}
+          fallback: fallback-tag
+      - name: Assert we got the tag
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: ${{ matrix.expectedTag }}
+          actual: ${{ steps.previoustag.outputs.tag }}
+  invalid-skip:
+    name: Test Get Previous Tag on ${{ matrix.os }} fails on an invalid skip
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # Required due to the way Git works, without it this action won't be able to find any or the correct tags
+      - name: 'Get Previous tag with an invalid skip'
+        id: previoustag
+        uses: ./
+        continue-on-error: true
+        with:
+          skip: one
+          fallback: fallback-tag
+      - name: Assert action failed on the invalid skip
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: failure
+          actual: ${{ steps.previoustag.outcome }}
+  get-previous-tag-ls-remote-keeps-shallow-history:
+    name: Test Get Previous Tag with useLsRemote keeps the history of a shallow clone (skip ${{ matrix.skip }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - skip: "0"
+            expectedTag: ci-test-v1.1.0
+          - skip: "1"
+            expectedTag: ci-test-v1.0.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+      # A local remote with six commits and two annotated tags, and a clone of it with --depth 3 and no tags. That clone
+      # has commits 6, 5 and 4 (4 is the shallow boundary). ci-test-v1.1.0 is on commit 5, inside the clone.
+      # ci-test-v1.0.0 is on commit 2, outside it. Fixed dates make ci-test-v1.1.0 the most recently created tag.
+      - name: Create a remote with tags and a shallow clone of it without tags
+        shell: bash
+        env:
+          GIT_AUTHOR_NAME: CI
+          GIT_AUTHOR_EMAIL: ci@example.com
+          GIT_COMMITTER_NAME: CI
+          GIT_COMMITTER_EMAIL: ci@example.com
+        run: |
+          git init --quiet --bare tmp/remote.git
+          git init --quiet tmp/source
+          for day in 1 2 3 4 5 6; do
+            GIT_AUTHOR_DATE="2026-01-0${day}T00:00:00Z" GIT_COMMITTER_DATE="2026-01-0${day}T00:00:00Z" \
+              git -C tmp/source commit --quiet --allow-empty --message "Commit ${day}"
+          done
+          GIT_COMMITTER_DATE="2026-01-10T00:00:00Z" git -C tmp/source tag --annotate ci-test-v1.0.0 --message v1.0.0 HEAD~4
+          GIT_COMMITTER_DATE="2026-01-11T00:00:00Z" git -C tmp/source tag --annotate ci-test-v1.1.0 --message v1.1.0 HEAD~1
+          git -C tmp/source push --quiet ../remote.git HEAD:refs/heads/main --tags
+          git clone --quiet --depth 3 --no-tags --branch main "file://$(pwd)/tmp/remote.git" tmp/shallow
+          test "$(git -C tmp/shallow rev-list --count HEAD)" = "3"
+          test -z "$(git -C tmp/shallow tag)"
+      - name: 'Get Previous tag'
+        id: previoustag
+        uses: ./
+        with:
+          useLsRemote: true
+          pattern: ci-test-v*
+          skip: ${{ matrix.skip }}
+          workingDirectory: tmp/shallow
+      - name: Assert we got the tag
+        uses: nick-fields/assert-action@0efd6166067d9c59d89c710fab4f79fb066f8985 # v4.0.1
+        with:
+          expected: ${{ matrix.expectedTag }}
+          actual: ${{ steps.previoustag.outputs.tag }}
+      - name: Assert the clone is still shallow, kept its 3 commits and has both tags
+        shell: bash
+        run: |
+          test "$(git -C tmp/shallow rev-parse --is-shallow-repository)" = "true"
+          test "$(git -C tmp/shallow rev-list --count HEAD)" = "3"
+          git -C tmp/shallow rev-parse --verify --quiet refs/tags/ci-test-v1.0.0
+          git -C tmp/shallow rev-parse --verify --quiet refs/tags/ci-test-v1.1.0
