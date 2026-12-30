@@ -18,11 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       #▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼#
-      - run: git fetch --tags origin
-
       - name: Get previous tag
         id: previoustag
-        uses: "WyriHaximus/github-action-get-previous-tag@v1"
+        uses: "WyriHaximus/github-action-get-previous-tag@v2"
+        with:
+          useLsRemote: true
+          fallback: 0.1.0 # Without any tag the timestamp is now, so nothing is scheduled until you create the first tag
       #▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲#
       - name: Get seconds from previous tag to now
         id: diff
